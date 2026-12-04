@@ -1,5 +1,9 @@
 import { Turma } from '../entities/Turma.ts';
 import { TurmaDAO } from '../daos/TurmaDAO.ts';
+import {
+  BaseCadastroController,
+  type MensagensCadastro,
+} from './BaseCadastroController.ts';
 
 export interface CadastrarTurmaInput {
   nome: string;
@@ -24,38 +28,89 @@ export interface TurmaDTO {
   possuiEmprestimoPendente: boolean;
 }
 
-// GRASP Controller: ponto de entrada das operações de Turma
-// GRASP Creator: é quem cria instâncias de Turma
-export class TurmaController {
-  constructor(private turmaDAO: TurmaDAO) {}
+export interface ResultadoExclusaoTurmaDTO {
+  tipo: 'EXCLUSAO' | 'DESATIVACAO';
+  turma: Turma;
+}
 
-  /**
-   * RF12 — Cadastrar Turma
-   */
-  public cadastrar(input: CadastrarTurmaInput): Turma {
-    const turma = new Turma({
-      nome: input.nome,
-    });
+// GRASP Controller / Creator e subclasse concreta do GoF Template Method (BaseCadastroController)
+export class TurmaController extends BaseCadastroController<
+  Turma,
+  CadastrarTurmaInput,
+  ResultadoExclusaoTurmaDTO,
+  Turma
+> {
+  private turmaDAO: TurmaDAO;
 
-    turma.validarCamposObrigatorios();
+  protected readonly mensagens: MensagensCadastro = {
+    naoEncontrado: 'Turma não encontrada.',
+    duplicidadeCadastro:
+      'Já existe uma turma cadastrada com esse nome. Informe um nome diferente.',
+    duplicidadeEdicao:
+      'Já existe uma turma cadastrada com esse nome. Informe um nome diferente.',
+    jaInativo: 'Esta turma já está inativa.',
+    jaAtivo: 'Esta turma já está ativa.',
+    editarInativo:
+      'Não é possível editar uma turma inativa. Ative o cadastro antes de editá-la.',
+    pendenciaDesativar:
+      'Não é possível desativar esta turma, pois ela possui empréstimos pendentes.',
+    pendenciaExcluir:
+      'Não é possível excluir ou desativar esta turma, pois ela possui empréstimos pendentes.',
+    semHistoricoDesativar:
+      'Esta turma não possui histórico de empréstimos. Utilize a opção "Excluir" para removê-la definitivamente.',
+  };
 
-    if (this.turmaDAO.buscarPorNome(turma.nome)) {
-      throw new Error(
-        'Já existe uma turma cadastrada com esse nome. Informe um nome diferente.'
-      );
-    }
+  constructor(turmaDAO: TurmaDAO) {
+    super();
+    this.turmaDAO = turmaDAO;
+  }
 
-    try {
-      return this.turmaDAO.inserir(turma);
-    } catch (error) {
-      const msg = (error as Error).message ?? '';
-      if (msg.includes('UNIQUE constraint failed')) {
-        throw new Error(
-          'Já existe uma turma cadastrada com esse nome. Informe um nome diferente.'
-        );
-      }
-      throw error;
-    }
+  protected buscarEntidadePorId(id: number): Turma | null {
+    return this.turmaDAO.buscarPorId(id);
+  }
+
+  protected possuiHistorico(id: number): boolean {
+    return this.turmaDAO.possuiHistoricoEmprestimos(id);
+  }
+
+  protected possuiEmprestimoPendente(id: number): boolean {
+    return this.turmaDAO.possuiEmprestimoPendente(id);
+  }
+
+  protected excluirFisicamente(id: number): void {
+    this.turmaDAO.excluir(id);
+  }
+
+  protected aplicarDesativacao(id: number, turma: Turma): void {
+    turma.inativar();
+    this.turmaDAO.atualizarStatus(id, 'INATIVO');
+  }
+
+  protected override instanciarCadastro(input: CadastrarTurmaInput): Turma {
+    return new Turma({ nome: input.nome });
+  }
+
+  protected existeDuplicidadeCadastro(turma: Turma): boolean {
+    return Boolean(this.turmaDAO.buscarPorNome(turma.nome));
+  }
+
+  protected persistirInsercao(turma: Turma): Turma {
+    return this.turmaDAO.inserir(turma);
+  }
+
+  protected criarRetornoExclusao(
+    _id: number,
+    turma: Turma,
+    acao: 'EXCLUIDO' | 'DESATIVADO'
+  ): ResultadoExclusaoTurmaDTO {
+    return {
+      tipo: acao === 'DESATIVADO' ? 'DESATIVACAO' : 'EXCLUSAO',
+      turma,
+    };
+  }
+
+  protected criarRetornoDesativacao(turma: Turma): Turma {
+    return turma;
   }
 
   /**
@@ -73,148 +128,45 @@ export class TurmaController {
    * Apoio ao fluxo de Detalhes/Edição.
    */
   public buscarPorId(id: number): Turma {
-    const turma = this.turmaDAO.buscarPorId(id);
-    if (!turma) {
-      throw new Error('Turma não encontrada.');
-    }
-    return turma;
+    return this.obterEntidadeExistente(id);
   }
 
   /**
    * HU18 — Ativar Turma
    */
   public ativar(id: number): Turma {
-    const turma = this.turmaDAO.buscarPorId(id);
-    if (!turma) {
-      throw new Error('Turma não encontrada.');
-    }
-
-    if (turma.status === 'ATIVO') {
-      throw new Error('Esta turma já está ativa.');
-    }
-
-    turma.ativar();
-    this.turmaDAO.atualizarStatus(id, 'ATIVO');
-
-    return turma;
+    return this.executarAtivacao(id, (turma) => {
+      turma.ativar();
+      this.turmaDAO.atualizarStatus(id, 'ATIVO');
+    });
   }
 
   /**
    * HU14 — Editar Turma
    */
   public editar(id: number, input: EditarTurmaInput): Turma {
-    const turma = this.turmaDAO.buscarPorId(id);
-    if (!turma) {
-      throw new Error('Turma não encontrada.');
-    }
+    return this.executarEdicao(
+      id,
+      (turma) => {
+        const dadosAtualizados = new Turma({
+          nome: input.nome,
+          status: turma.status,
+          dataCadastro: turma.dataCadastro,
+        });
+        dadosAtualizados.validarCamposObrigatorios();
 
-    if (turma.status !== 'ATIVO') {
-      throw new Error(
-        'Não é possível editar uma turma inativa. Ative o cadastro antes de editá-la.'
-      );
-    }
+        const nomeNormalizado = dadosAtualizados.getNomeNormalizado();
+        if (nomeNormalizado !== turma.getNomeNormalizado()) {
+          const turmaComMesmoNome = this.turmaDAO.buscarPorNome(input.nome);
+          if (turmaComMesmoNome && turmaComMesmoNome.id !== turma.id) {
+            throw new Error(this.mensagens.duplicidadeEdicao);
+          }
+        }
 
-    const dadosAtualizados = new Turma({
-      nome: input.nome,
-      status: turma.status,
-      dataCadastro: turma.dataCadastro,
-    });
-    dadosAtualizados.validarCamposObrigatorios();
-
-    const nomeNormalizado = dadosAtualizados.getNomeNormalizado();
-    if (nomeNormalizado !== turma.getNomeNormalizado()) {
-      const turmaComMesmoNome = this.turmaDAO.buscarPorNome(input.nome);
-      if (turmaComMesmoNome && turmaComMesmoNome.id !== turma.id) {
-        throw new Error(
-          'Já existe uma turma cadastrada com esse nome. Informe um nome diferente.'
-        );
-      }
-    }
-
-    turma.atualizarNome(input.nome);
-
-    try {
-      this.turmaDAO.atualizar(turma);
-    } catch (error) {
-      const msg = (error as Error).message ?? '';
-      if (msg.includes('UNIQUE constraint failed')) {
-        throw new Error(
-          'Já existe uma turma cadastrada com esse nome. Informe um nome diferente.'
-        );
-      }
-      throw error;
-    }
-
-    return turma;
-  }
-
-  /**
-   * HU17 — Desativar Turma
-   */
-  public desativar(id: number): Turma {
-    const turma = this.turmaDAO.buscarPorId(id);
-    if (!turma) {
-      throw new Error('Turma não encontrada.');
-    }
-
-    if (turma.status !== 'ATIVO') {
-      throw new Error('Esta turma já está inativa.');
-    }
-
-    if (this.turmaDAO.possuiEmprestimoPendente(id)) {
-      throw new Error(
-        'Não é possível desativar esta turma, pois ela possui empréstimos pendentes.'
-      );
-    }
-
-    if (!this.turmaDAO.possuiHistoricoEmprestimos(id)) {
-      throw new Error(
-        'Esta turma não possui histórico de empréstimos. Utilize a opção "Excluir" para removê-la definitivamente.'
-      );
-    }
-
-    turma.inativar();
-    this.turmaDAO.atualizarStatus(id, 'INATIVO');
-
-    return turma;
-  }
-
-  /**
-   * HU16 — Excluir Turma
-   *
-   * Regra de negócio:
-   * 1. A turma precisa existir.
-   * 2. Se houver empréstimo PENDENTE associado → bloqueia a operação.
-   * 3. Se houver histórico de empréstimos → desativação lógica (status = INATIVO).
-   * 4. Se NÃO houver histórico → exclusão física do banco de dados.
-   *
-   * Relações: [RF16], [RN04], [RNF03]
-   */
-  public excluir(id: number): { tipo: 'EXCLUSAO' | 'DESATIVACAO'; turma: Turma } {
-    // 1. Busca a turma
-    const turma = this.turmaDAO.buscarPorId(id);
-    if (!turma) {
-      throw new Error('Turma não encontrada.');
-    }
-
-    // 2. Bloqueia se houver empréstimo pendente
-    if (this.turmaDAO.possuiEmprestimoPendente(id)) {
-      throw new Error(
-        'Não é possível excluir ou desativar esta turma, pois ela possui empréstimos pendentes.'
-      );
-    }
-
-    // 3. Decide entre desativação e exclusão
-    if (this.turmaDAO.possuiHistoricoEmprestimos(id)) {
-      // Possui histórico → desativação lógica (preserva rastreabilidade)
-      turma.inativar();
-      this.turmaDAO.atualizarStatus(id, 'INATIVO');
-      return { tipo: 'DESATIVACAO', turma };
-    }
-
-    // 4. Não possui histórico → exclusão física
-    this.turmaDAO.excluir(id);
-    return { tipo: 'EXCLUSAO', turma };
+        turma.atualizarNome(input.nome);
+      },
+      (turma) => this.turmaDAO.atualizar(turma)
+    );
   }
 
   /**
@@ -228,12 +180,7 @@ export class TurmaController {
       status: turma.status,
       dataCadastro: turma.dataCadastro,
       dataAtualizacao: turma.dataAtualizacao,
-      possuiHistorico:
-        turma.id !== null &&
-        this.turmaDAO.possuiHistoricoEmprestimos(turma.id),
-      possuiEmprestimoPendente:
-        turma.id !== null &&
-        this.turmaDAO.possuiEmprestimoPendente(turma.id),
+      ...this.criarIndicadoresHistorico(turma.id),
     };
   }
 }

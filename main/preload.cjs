@@ -1,7 +1,8 @@
 // main/preload.cjs
 const { contextBridge, ipcRenderer } = require('electron');
 
-contextBridge.exposeInMainWorld('ipc', {
+// Padrão GoF Facade. A interface usa operações por módulo, sem conhecer os canais IPC.
+const ipcFacade = {
   professor: {
     cadastrar: (input) => ipcRenderer.invoke('professor:cadastrar', input),
     consultar: (input) => ipcRenderer.invoke('professor:consultar', input),
@@ -38,6 +39,8 @@ contextBridge.exposeInMainWorld('ipc', {
     devolverItem: (emprestimoId, itemId, input) =>
       ipcRenderer.invoke('emprestimo:devolverItem', emprestimoId, itemId, input),
   },
-});
+};
+
+contextBridge.exposeInMainWorld('ipc', ipcFacade);
 
 console.log('[preload] window.ipc exposto (professor + turma + livro)');
