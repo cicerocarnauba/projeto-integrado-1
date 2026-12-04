@@ -105,7 +105,7 @@ export class LivroController extends BaseCadastroController<
     this.livroDAO.atualizar(livro);
   }
 
-  protected instanciarCadastro(input: CadastrarLivroInput): Livro {
+  protected override instanciarCadastro(input: CadastrarLivroInput): Livro {
     return new Livro({
       titulo: input.titulo,
       editora: input.editora,

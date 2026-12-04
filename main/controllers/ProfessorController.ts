@@ -97,7 +97,7 @@ export class ProfessorController extends BaseCadastroController<
     this.professorDAO.atualizarStatus(id, 'INATIVO');
   }
 
-  protected instanciarCadastro(input: CadastrarProfessorInput): Professor {
+  protected override instanciarCadastro(input: CadastrarProfessorInput): Professor {
     return new Professor({
       primeiroNome: input.primeiroNome,
       sobrenome: input.sobrenome,

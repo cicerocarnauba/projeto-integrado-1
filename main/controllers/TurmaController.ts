@@ -86,7 +86,7 @@ export class TurmaController extends BaseCadastroController<
     this.turmaDAO.atualizarStatus(id, 'INATIVO');
   }
 
-  protected instanciarCadastro(input: CadastrarTurmaInput): Turma {
+  protected override instanciarCadastro(input: CadastrarTurmaInput): Turma {
     return new Turma({ nome: input.nome });
   }
 

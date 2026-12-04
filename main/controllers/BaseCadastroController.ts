@@ -38,6 +38,10 @@ export abstract class BaseCadastroController<
   protected abstract excluirFisicamente(id: number): void;
   protected abstract aplicarDesativacao(id: number, entidade: TEntidade): void;
 
+  /**
+   * Padrão GoF Factory Method. O fluxo de cadastro chama este método para criar a
+   * entidade. Cada controller concreto escolhe qual classe instanciar.
+   */
   protected abstract instanciarCadastro(input: TCadastrarInput): TEntidade;
   protected abstract existeDuplicidadeCadastro(entidade: TEntidade): boolean;
   protected abstract persistirInsercao(entidade: TEntidade): TEntidade;

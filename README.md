@@ -91,12 +91,20 @@ Aplicação desktop 100% offline desenvolvida para digitalizar e facilitar o con
 
 ## Comunicação entre Frontend e Backend (IPC)
 
-O frontend não acessa o banco SQLite diretamente. Toda operação passa pela ponte tipada exposta em `main/preload.ts` (`window.ipc`) e registrada nos handlers em `main/ipc/`:
+O frontend acessa as operações do backend pela API `window.ipc`. O Electron carrega [`main/preload.cjs`](main/preload.cjs) para expor essa API, e os handlers em `main/ipc/` recebem as chamadas.
 
 * **Frontend**: `const resposta = await window.ipc.livro.cadastrar({ titulo, editora, quantidadeTotal });`
 * **Backend**: `ipcMain.handle('livro:cadastrar', async (_event, dados) => { ... });`
 
 Os módulos expostos seguem o padrão de namespace: `window.ipc.livro`, `window.ipc.professor`, `window.ipc.turma` e `window.ipc.emprestimo`.
+
+## Padrões de projeto GoF
+
+* **Template Method**. `BaseCadastroController` define a sequência de cadastro, exclusão e desativação. Os controllers de Livro, Professor e Turma implementam etapas específicas, como verificar duplicidade ou aplicar a desativação. [Classe base](main/controllers/BaseCadastroController.ts).
+* **Factory Method (Método Fábrica)**. `BaseCadastroController.cadastrar()` define a sequência do cadastro e chama `instanciarCadastro()` para criar a entidade. Cada implementação escolhe o tipo concreto, como `Livro`, `Professor` ou `Turma`. [Classe base](main/controllers/BaseCadastroController.ts), [Livro](main/controllers/LivroController.ts), [Professor](main/controllers/ProfessorController.ts), [Turma](main/controllers/TurmaController.ts).
+* **State (Estado)**. `Emprestimo` delega devoluções e cancelamentos ao estado atual. Um empréstimo pendente pode receber devoluções e passar a concluído quando todos os itens forem baixados. Os estados concluído e cancelado bloqueiam novas devoluções e cancelamentos. [Empréstimo](main/entities/Emprestimo.ts), [Classes de estado](main/entities/states/).
+* **Singleton**. `DatabaseConnection.getInstance()` cria a conexão SQLite na primeira chamada e reutiliza a mesma instância nas chamadas seguintes no processo principal do Electron. [Conexão com o banco](main/database/connection.ts).
+* **Facade (Fachada)**. O objeto `ipcFacade` é exposto como `window.ipc`. Uma chamada como `window.ipc.livro.cadastrar(dados)` passa pela fachada, que conhece o canal `livro:cadastrar` e chama `ipcRenderer.invoke` internamente. [Preload do Electron](main/preload.cjs), [Versão TypeScript](main/preload.ts).
 
 ---
 

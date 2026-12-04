@@ -1,7 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { ConsultarEmprestimoInput, RegistrarDevolucaoItemInput } from './entities/ConsultaEmprestimo.ts';
 
-contextBridge.exposeInMainWorld('ipc', {
+// Padrão GoF Facade. A interface usa operações por módulo, sem conhecer os canais IPC.
+const ipcFacade = {
   professor: {
     cadastrar: (input: { primeiroNome: string; sobrenome: string; email: string }) =>
       ipcRenderer.invoke('professor:cadastrar', input),
@@ -57,6 +58,8 @@ contextBridge.exposeInMainWorld('ipc', {
     ) =>
       ipcRenderer.invoke('emprestimo:devolverItem', emprestimoId, itemId, input),
   },
-});
+};
+
+contextBridge.exposeInMainWorld('ipc', ipcFacade);
 
 console.log('[preload] window.ipc exposto (professor + turma + livro)');
